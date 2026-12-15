@@ -24,70 +24,80 @@ answers will not help there: only a loop that really learns will.
 
 ## Setup & Usage
 
+Use Python 3.10 or later. The following commands assume a Unix-like shell. Keep your API key in a local, untracked `.env` file.
+
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-echo "DEEPSEEK_API_KEY=your_key_here" > .env
+# Set DEEPSEEK_API_KEY in .env before running the analyst.
 python3 hw5.py --desk public_desk
 python3 plot_results.py   # renders score_chart.svg and prints error breakdown
 ```
+
+## Data source
+
+The tables and their notes come from TAT-QA (Zhu et al., "TAT-QA: A Question
+Answering Benchmark on a Hybrid of Tabular and Textual Content in Finance",
+ACL 2021, <https://github.com/NExTplusplus/TAT-QA>), licence CC BY 4.0. The
+questions and the desks' answers were written for this course.
 
 ---
 
 ## Homework 5 solution
 
-### 1. Self-Improving Loop Architecture & Design (Task 2)
+### 1. How the loop works (Task 2)
 
 ```mermaid
 flowchart TD
-    Start["INITIAL_INSTRUCTIONS (Desk-agnostic table-reading rules)"] --> R0["Round 0 Baseline: score on learn (80) & check (100)"]
-    R0 --> Guard{"Stop Check? (round > 5, 0 mistakes, check >= 99.5%, both >= 98.5%, budget or 24-min cap)"}
-    Guard -- Yes --> Done["Return best_instructions & history, then evaluate on test.json"]
-    Guard -- No --> Strat["Stratified Mistake Sampling across failing subtypes + accuracy summary + working anchors + rejected history"]
-    Strat --> Opt["Optimizer LLM (llm_creative, temp=0.8): 2-step analysis then instructions, sample up to 2 candidates"]
-    Opt --> Screen["Fast Mini-Screen on balanced learn subset (28 items: 70% errors + 30% correct regression guard)"]
-    Screen --> Check["Evaluate winning candidate on full check.json (100 items) via PAL answer() + calc()"]
-    Check --> Keep{"check_new - check_best >= margin? (1.5% if best below 85%, else 0.9%)"}
-    Keep -- Yes --> Update["Update best_instructions & best_check; refresh learn mistakes if next round remains"]
-    Keep -- No --> Reject["Discard candidate & log rejection feedback for next round"]
+    Base["Score the initial instructions on learn and check"] --> Guard{"Another round allowed?"}
+    Guard -->|No| Done["Return the best instructions and history"]
+    Guard -->|Yes| Sample["Sample up to 18 mistakes and 4 correct examples from learn"]
+    Sample --> Opt["Ask the optimizer for up to two rewrites"]
+    Opt --> Valid{"How many usable rewrites?"}
+    Valid -->|None| Skip["Log the failed attempt"]
+    Skip --> Guard
+    Valid -->|Two with budget| Screen["Compare on up to 28 learn questions"]
+    Valid -->|One or limited budget| First["Use the first valid rewrite"]
+    Screen --> Check["Score the selected rewrite on all 100 check questions"]
+    First --> Check
+    Check --> Keep{"Gain meets the required margin?"}
+    Keep -->|Yes| Update["Keep the rewrite and refresh learn if another round fits"]
+    Keep -->|No| Reject["Keep the old instructions and record the rejection"]
     Update --> Guard
     Reject --> Guard
+    Done --> Test["Runner scores the final version on test"]
 ```
 
-**How the loop works.** Starting from desk-agnostic `INITIAL_INSTRUCTIONS` (which only cover neutral table hygiene such as column year ordering, parenthetical negatives, and no rounding), `improve()` first evaluates the baseline on both `learn.json` (80 questions) and `check.json` (100 questions). In each of up to 5 rounds, mistakes on `learn.json` are grouped by generic wording category (`change`, `growth`, `share`, `by_how_much` split into increase vs. decrease, `average`, `ratio`) so the optimizer sees a stratified sample of up to 18 errors covering every failing subtype (interleaving positive and negative targets), alongside a per-category accuracy summary, 1 correct anchor per already-strong category (to prevent regressions), and a brief log of prior rejected rewrites. The optimizer (`llm_creative`, temperature 0.8) performs explicit mathematical reverse-engineering inside `<analysis>` tags before emitting clean, general algebraic rules inside `<instructions>` tags, with strict prohibitions against company-specific rules and rounding. When call budget allows, two candidates are sampled per round and cheaply pre-screened on a 28-question stratified subset of `learn.json` (70% current errors, 30% currently-correct regression checks) so only the stronger candidate spends 100 calls on `check.json`. A candidate is kept only if its `check.json` accuracy improves by at least an adaptive margin (`+1.5%` when below 85% to filter single-question noise; `+0.9%` at or above 85% to retain genuine edge-case fixes); if rejected, `learn.json` is not re-scored, saving 80 calls. The loop stops early if no `learn` mistakes remain, if `check` reaches `>= 99.5%`, if both `learn` and `check` reach `>= 98.5%`, if it plateaus for 3 consecutive rounds above `92%`, or before approaching the 1,500-call or 24-minute safety limit. Finally, `answer()` uses single-call Program-Aided Language modeling (PAL): the analyst outputs extracted numbers plus an exact arithmetic `"formula"` evaluated deterministically by `calc()` (normalizing `^` and Unicode math operators, blocking `round()`, and falling back to `"answer"`), eliminating mental-arithmetic and premature-rounding errors at zero extra call cost.
+The loop starts with general table-reading instructions and scores them on `learn` and `check`. Each round, it samples up to 18 mistakes across question types, treating increases and decreases separately. It also includes up to four correct examples from categories scoring at least 85%, a score breakdown and recent rejection scores. The optimizer has to infer formulas from the tables and desk answers, preserve working rules and avoid rounding. When two rewrites are available and the budget allows, both answer the same 28 learning questions, including up to 19 current mistakes and enough correct examples to fill the remaining places. Only the winner goes to `check`, with ties going to the first rewrite. The required gain is 1.5 percentage points below 85% accuracy and 0.9 points thereafter. The loop allows at most five rounds and checks the 1,500-call budget and elapsed time before starting another round. It stops if 24 minutes have elapsed, if `learn` has no errors, if `check` reaches 99.5%, or if both reach 98.5%. After scoring a candidate, it also stops if three rounds have passed without an improvement and the best check score is at least 92%. For each question, `answer()` asks once for a formula and a numeric answer. It evaluates the cleaned formula with `calc()` and uses the numeric answer as a fallback.
 
 ---
 
-### 2. Check Score per Round & Test Score
+### 2. Public desk results
 
-![Check Score per Round vs Test Accuracy](score_chart.svg)
+![Check accuracy by round and final test accuracy](score_chart.svg)
 
-| Round | Learn Accuracy (%) | Candidate Check (%) | Best Check (%) | Kept? | Cumulative Calls | Notes |
-| :---: | :---: | :---: | :---: | :---: | :---: | --- |
-| 0 (Baseline) | 56.2% (45/80) | 56.0% | 56.0% | True | 180 | Plain desk-agnostic `INITIAL_INSTRUCTIONS` |
-| 1 | 97.5% (78/80) | 91.0% | 91.0% | True | 418 | Both candidates scored 92.9% on 28-item mini-screen; learned 5 of 6 conventions (`+35.0%` on check) |
-| 2 | 100.0% (80/80) | 100.0% | 100.0% | True | 656 | Both candidates scored 100.0% on mini-screen; fixed `"decrease"` sign convention (`+9.0%` on check) |
+| Round | Learn | Check | Gain on check | Kept | Cumulative calls |
+| --- | ---: | ---: | ---: | :---: | ---: |
+| 0 (baseline) | 45/80 | 56/100 | — | Yes | 180 |
+| 1 | 78/80 | 91/100 | +35 points | Yes | 418 |
+| 2 | 80/80 | 100/100 | +9 points | Yes | 656 |
 
-*Early stop triggered cleanly before Round 3 because both `learn` (`100.0%`) and `check` (`100.0%`) reached zero remaining errors.*
+The loop stopped before round 3. The final instructions answered **100 of 100 public test questions correctly**. The 656 calls in [history.csv](history.csv) cover `improve()` only. The runner made another 100 calls for the test. Learn counts and the total runtime of 4.1 minutes come from the run output.
 
-- **Final `test.json` score:** **100/100 (100.0%)**
-- **Total `improve()` calls, tokens & runtime:** **656 / 1,500 calls** (`799,183` input / `303,667` output tokens), **4.1 min** end-to-end (including `test.json`)
-
-**Held-out `test.json` accuracy by question kind (`results.csv`):**
-
-| Question Kind | Correct | Total | Accuracy |
-| --- | :---: | :---: | :---: |
-| `average` | 10 | 10 | 100.0% |
-| `by_how_much` | 15 | 15 | 100.0% |
-| `change` | 25 | 25 | 100.0% |
-| `growth` | 20 | 20 | 100.0% |
-| `ratio` | 10 | 10 | 100.0% |
-| `share` | 20 | 20 | 100.0% |
-| **Total** | **100** | **100** | **100.0%** |
+| Question type | Correct on the [public test](results.csv) |
+| --- | ---: |
+| Average | 10/10 |
+| By how much | 15/15 |
+| Change | 25/25 |
+| Growth | 20/20 |
+| Ratio | 10/10 |
+| Share | 20/20 |
 
 ---
 
-### 3. Analysis of Final `best_instructions.txt`
+### 3. What the analyst learned
+
+The final entry in [history.csv](history.csv) matches [best_instructions.txt](best_instructions.txt).
 
 ```text
 You are an analyst at an equity research desk answering questions about a company's annual report tables and notes.
@@ -122,68 +132,49 @@ Apply these exact conventions by question wording:
    Arithmetic mean of the annual values, dividing by the number of years included.
 ```
 
-**Comparison against Harbour Equity Research's house style:**
+**How the rules compare with the public desk**
 
-| Question Kind | Harbour Desk's True House Style | Learned by Loop? | Subtle Issues / Critical Audit |
-| --- | --- | :---: | --- |
-| `change` | Signed percentage change: `(V_end - V_start) / V_start * 100` | **Yes (Round 1)** | Uses `|V_start|` in the denominator. On Harbour Desk all `change` denominators are positive so this matches 100%, though on a desk with negative starting bases (e.g., net loss to profit) `|V_start|` vs. `V_start` is a sign-convention edge case worth watching. |
-| `growth` | Multi-year CAGR in %: `((V_end / V_start) ** (1 / (Y_end - Y_start)) - 1) * 100` | **Yes (Round 1)** | Correctly uses dynamic `n = Y2 - Y1` (never hardcoded `2`). Minor syntax nuance: writes `^` and Unicode `−` instead of Python `**` and `-`, which would break raw `calc()` if not for `_clean_formula()` normalizing both operators automatically. |
-| `share` | Signed percentage-point change: `(X_end/Y_end - X_start/Y_start) * 100` | **Yes (Round 1)** | Cleanly distinguishes percentage points from relative % change in share. |
-| `by how much` | Absolute change in table units; positive magnitude for `"decrease"` (`V_start - V_end`) and `"increase"` (`V_end - V_start`) | **Yes (Round 2)** | In Round 1 the optimizer wrote `V_end - V_start` (negating decreases), which caused all 2 remaining `learn` errors and all 9 `check` errors. Round 2 isolated and fixed this rule cleanly. Minor stylistic flaw: the parenthetical example `(so a fall from 37 to 35 is reported as 2, NOT −2)` faintly echoes the digits of `L026` (`$0.37` to `$0.35`), though generalized as a pure numeric illustration with no company or report reference. |
-| `average` | Simple arithmetic mean in table units | **Yes (Preserved)** | Already correct at baseline; preserved with zero regression thanks to correct-category anchors. |
-| `ratio` | Decimal ratio `A / B` (not multiplied by 100) | **Yes (Preserved)** | Preserved with zero regression. |
-| **Rounding audit** | Never round (tolerance is `0.5%` or `0.01`) | **Clean** | The only occurrence of "round" in `best_instructions.txt` is `- Never round any intermediate or final value.` — zero premature rounding rules injected. |
+| Wording | Rule in the final instructions | What the results establish |
+| --- | --- | --- |
+| Change | Signed percentage change using `abs(V_start)` as the base | Fits the examples. With a negative starting value, using the absolute value could reverse the sign compared with dividing by the signed value. |
+| Growth | Compound annual growth rate over the actual year gap | The rule uses the year gap correctly. The fallback for a zero starting value still divides by zero, so this case needs a separate convention. |
+| Share | Later share minus earlier share, in percentage points | This distinguishes a percentage-point change from a relative change in the share. T004 below illustrates the difference in precision. |
+| By how much | Amount in table units, with a decrease measured as `V_start - V_end` | Round 2 changed the sign rule. All five decrease questions in the final test passed. |
+| Average | Sum divided by the number of years requested | All ten test averages passed. |
+| Ratio | A divided by B | The desk expects a decimal ratio. Multiplying by 100 would change the units. |
 
----
-
-### 4. Error & Edge-Case Analysis (`test.json` & Intermediate Loop Mistake)
-
-Our final `best_instructions.txt` achieved **100/100 (100.0%) on `test.json` — zero remaining mistakes** in `results.csv`. To thoroughly inspect model behavior and failure modes, we examine both **(a) the largest numerical discrepancy remaining on `test.json`** and **(b) the most informative mistake our loop made before convergence (Round 1 -> Round 2)**:
-
-1. **Largest residual across all 100 `test.json` items (`results.csv`) — `T018` (Correct, 0.0267% diff):**
-   - **Question:** *"How did Contingent rentals as a share of Total rent expense change from 2017 to 2018?"*
-   - **Table values:** Contingent rentals = `2,419` (2017), `2,221` (2018); Total rent expense = `188,115` (2017), `186,327` (2018) (columns ordered descending `2019 | 2018 | 2017`).
-   - **Analyst Answer vs. Desk Answer:** `-0.09392510495878859` vs. `-0.0939` (passed with `0.0267%` relative / `0.000025` absolute difference).
-   - **Why this matters:** Every one of the 100 `test.json` answers matches the desk's exact formula to all 4 decimal places; the tiny `0.000025` residual comes solely from the desk storing ground truth rounded to 4 decimals while `calc()` keeps full floating-point precision. Notably, `T018` illustrates why prohibiting rounding is essential: `2017` share is `1.2859%` and `2018` share is `1.1920%`; an analyst that rounded intermediate shares to 1 decimal (`1.2 - 1.3 = -0.1`) would introduce a `6.5%` relative error (`0.0061` absolute) and risk failing small-magnitude share questions.
-
-2. **Key intermediate mistake resolved by the loop (Round 1 -> Round 2) — `L026` / `check.json` decrease questions:**
-   - **Representative Question (`L026`):** *"By how much did Net income per share—diluted decrease from 2018 to 2019?"* (`2018 = $0.37`, `2019 = $0.35`, columns descending `2019 | 2018`).
-   - **Round 1 Behavior vs. Desk Answer:** Round 1's learned Rule 3 defined `"by how much did X increase/decrease"` as `V_end - V_start` (*"a decline is negative"*), causing the analyst to output `-0.02` instead of Harbour Desk's `0.02`. That single sign-convention error accounted for **100% of Round 1's remaining errors** — both remaining mistakes on `learn.json` (`L026` and `L049`, `78/80 = 97.5%`) and all 9 mistakes on `check.json` (`C003`, `C005`, `C028`, `C040`, `C049`, `C052`, `C083`, `C091`, `C093`, `91/100 = 91.0%`).
-   - **Why it happened & how the loop fixed it:** In Round 1, the optimizer had to learn 5 different conventions simultaneously from 35 mixed baseline errors (only 2 of which were `"decrease"` questions), so it over-generalized the signed `V_end - V_start` convention across both `"increase"` and `"decrease"`. Once Round 1 resolved the other 5 categories, Round 2's refreshed `learn.json` mistake set contained *only* `L026` and `L049`, letting the optimizer focus cleanly on the `"decrease"` sign rule (`V_start - V_end`) without disturbing the working rules—lifting `check.json` from `91.0%` to `100.0%` and solving all 5 `"decrease"` questions on `test.json` (e.g., `T003`).
+The instructions use `^` for powers and a typographic minus sign. `_clean_formula()` converts these to Python operators before evaluation. The final instructions explicitly prohibit rounding.
 
 ---
 
-## Task 3: Reflection — Personal Guidelines for Human-AI Collaboration
+### 4. Error analysis
 
-### 1. What an Ideal Human-AI Partnership Looks Like
-An ideal partnership between humans and AI is **complementary rather than substitutive**: AI serves as a tireless cognitive amplifier—drafting, exploring candidate hypotheses, executing structured verification, and surfacing patterns across large datasets—while humans remain the **architects of intent, values, and accountability**. In this homework, the division of labor made that clear: the optimizer LLM could rapidly test algebraic hypotheses across dozens of annual-report tables, yet it was the human designer who defined the evaluation split (`learn` vs. `check` vs. `test`), prevented data leakage and overfitting, guarded against premature rounding, and took responsibility for whether the system generalizes safely to unseen desks.
+**A sign error in the first rewrite.** All 100 final predictions pass the supplied scorer, so there is no failed test item to report. A concrete problem with the earlier instructions shows up if I apply them to test question **T003**. Interest income fell from 1,826 in 2018 to 1,737 in 2019. The question asks by how much it decreased. Round 1's signed difference gives `1737 - 1826 = -89`. Round 2 reverses the subtraction for a decrease. The recorded final answer is `89`, which matches the desk.
 
-Five principles guide my own collaboration with AI:
-1. **Human-owned objectives and ethics:** Never delegate goal-setting, stakeholder judgment, or final sign-off to an agent.
-2. **Verify, don't blindly trust:** Treat every AI output as a hypothesis to be checked against deterministic tools (like `calc()`), ground-truth data, or independent reasoning.
-3. **Explicit boundaries and guardrails:** Constrain cost, scope, and failure modes up front (budget caps, rollback via keep-if-better, and auditability of learned rules).
-4. **Transparency over black boxes:** Prefer interpretable artifacts—written rules, structured logs, and inspectable code—over opaque prompts that cannot be reviewed or challenged.
-5. **Continuous reflection:** Log mistakes—both the AI's and my own—and turn recurring lessons into durable habits.
+The same distinction matters for L026, where diluted earnings per share fell from 0.37 to 0.35. The two decrease questions in `learn` and nine in `check` match the respective numbers of errors after round 1. That makes the sign rule a plausible explanation. The earlier predictions were not saved, so the calculation above reconstructs what the rule implies. Only the final test predictions are recorded in `results.csv`.
 
-### 2. Balancing AI Reliance with Developing My Own Intelligence, Creativity, and Judgment
-The real risk of ubiquitous AI is not that AI becomes too capable, but that humans stop exercising the cognitive muscles that build judgment. To stay sharp while using AI daily, I follow a **"Think First, Delegate Second, Critique Third"** workflow:
-- **Think First:** Before prompting an AI on a hard problem, I write down my own mental model, key constraints, and at least one concrete approach. If I cannot state the problem clearly myself, I am not ready to delegate it.
-- **Keep Core Skills Unassisted:** I deliberately practice core framing, financial/mathematical intuition, and critical reading without AI shortcuts, using AI to stress-test my reasoning rather than replace it.
-- **Audit the Edges:** True expertise shows up in edge cases—a reversed column order, a 4-year CAGR span, or a sign convention on a "decrease" question. Checking where AI fails trains sharper judgment than passively accepting where it succeeds.
+**How much precision matters.** The largest relative discrepancy was on T018, where the analyst gave `-0.0939251` and the desk gave `-0.0939` (about 0.0267% apart). The largest absolute discrepancy, on T084, was about 0.00004735. Both pass comfortably.
 
-### 3. Ensuring AI Expands Human Potential, Agency, and Freedom
-AI expands human agency only when it **reduces drudgery while widening our space of choices**, rather than nudging us into passive conformity. Practically, this means:
-- Using AI to automate repetitive execution (data cleaning, boilerplate, routine checks) so human time is reinvested in deeper inquiry, original framing, and meaningful human relationships.
-- Preserving **human-in-the-loop override** and inspectable reasoning so users can understand *why* an AI recommended an action and freely reject or modify it.
-- Designing systems that adapt to human standards—just as an analyst learns a desk's conventions—rather than forcing humans to flatten their creativity into generic, one-size-fits-all templates.
-
-### 4. How Building AI Agents Transforms Me into a Better Person
-Surprisingly, building self-improving AI agents is a mirror for personal growth. Designing this loop taught me four habits that apply directly to my own life:
-- **Clarity of thought:** An agent can only follow rules as clear as my own thinking; debugging vague prompts forces me to eliminate vagueness in how I communicate with people.
-- **Feedback without ego:** A self-improving loop treats mistakes as high-signal data, not personal failure—and keeps changes only when evidence proves they work. Adopting that mindset makes me calmer, more objective, and faster to learn from criticism.
-- **Intellectual humility:** Seeing how easily a confident rewrite can drop accuracy by 30 points is a vivid reminder that good intentions do not guarantee good outcomes; real progress requires testing assumptions against reality.
-- **Responsibility and empathy:** Building tools that impact real financial or operational decisions reinforces that technical elegance means nothing without integrity, reliability, and care for the people affected by the outcome.
+To check the risk of rounding, I rescored the saved predictions after rounding each final answer to one decimal place. This changes the result from **100/100 to 71/100**. For example, on T004 the share of Class B non-voting stock fell from about 78.40853% to 77.98589%. The full calculation gives `-0.42263675` percentage points. Reporting `-0.4` instead misses the desk's `-0.4226` by 0.0226, above the allowed 0.01. This is a sensitivity check on the existing output. It did not involve retraining or selecting instructions on the test set.
 
 ---
 
-*Note: AI assistance was used to help structure the code architecture, verify edge cases, and refine the documentation; all design decisions, verification, and final reflections were reviewed and owned by the author.*
+## Task 3: Reflection
+
+### A two-cent decrease
+
+I would put −0.02 in a spreadsheet and say “two cents” in a meeting. Until this assignment, I doubt I would have noticed that I’d switched signs.
+
+In question L026, diluted earnings per share fell from 37 cents to 35 cents. The first rewrite told the analyst to subtract the earlier value from the later one. That’s exactly what I’d do in a column labelled “Change.” The question, though, asked how much earnings had decreased. Saying “they decreased by minus two cents” sounds like I’m correcting myself halfway through the sentence. The desk wanted 0.02.
+
+That gives me a simple way to work with AI on financial questions. Before I look at its formula, I want to finish the sentence the number will go into. If two formulas seem reasonable, I can ask the model to find a question where they give different answers. I’d happily let it search all eighty questions. I’d like to do the calculation on paper first. Once I’ve seen a neat solution, it’s hard to tell whether I could have come up with it myself.
+
+I’d also like to spend some of the time I save asking a question the assignment never scored. Why did earnings per share fall? The same table shows that the diluted share count fell too. On its own, that would push earnings per share up. Net income fell by enough to outweigh it. I’d have missed that if I’d stopped at 100/100.
+
+The part of this assignment I’d change is what I saved. The first rewrite scored 91 out of 100 on the check set. There were exactly nine questions about decreases. An early draft of my report said the sign rule explained all nine mistakes. It’s a satisfying explanation, and I still think it’s probably right. But if someone asked me to show them those nine wrong answers, I couldn’t. The history file kept the score and the instructions. It didn’t keep the individual predictions for that round.
+
+Next time I’ll save those rows. I’d also like to get more comfortable saying “I think this is what happened” when that’s as far as my evidence goes. That matters in group work, too. If a teammate gets a different number, I hope I’ll ask what they called their spreadsheet column before I start explaining their mistake. We might agree down to the last cent.
+
+*I used AI to help write the code, check the results and draft this report and reflection.*
+
+[Download the reflection as a PDF](Reflection.pdf)
