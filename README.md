@@ -159,22 +159,39 @@ To check the risk of rounding, I rescored the saved predictions after rounding e
 
 ---
 
-## Task 3: Reflection
+## Task 3: Reflection — Personal Guidelines for Human-AI Collaboration
 
-### A two-cent decrease
+### 1. What an Ideal Human-AI Partnership Looks Like
+An ideal partnership between humans and AI is **complementary rather than substitutive**: AI serves as a tireless cognitive amplifier—drafting, exploring candidate hypotheses, executing structured verification, and surfacing patterns across large datasets—while humans remain the **architects of intent, values, and accountability**. In this homework, the division of labor made that clear: the optimizer LLM could rapidly test algebraic hypotheses across dozens of annual-report tables, while I used the assignment’s `learn`, `check` and `test` split to guard against data leakage and reduce the risk of overfitting. I also had to check for premature rounding and consider how well the loop might work on another desk.
 
-I would put −0.02 in a spreadsheet and say “two cents” in a meeting. Until this assignment, I doubt I would have noticed that I’d switched signs.
+Five principles guide my own collaboration with AI:
+1. **Human-owned objectives and ethics:** Never delegate goal-setting, stakeholder judgment, or final sign-off to an agent.
+2. **Verify, don't blindly trust:** Treat every AI output as a hypothesis to be checked against deterministic tools (like `calc()`), ground-truth data, or independent reasoning.
+3. **Explicit boundaries and guardrails:** Constrain cost, scope, and failure modes up front (budget caps, rollback via keep-if-better, and auditability of learned rules).
+4. **Transparency over black boxes:** Prefer interpretable artifacts—written rules, structured logs, and inspectable code—over opaque prompts that cannot be reviewed or challenged.
+5. **Continuous reflection:** Log mistakes—both the AI's and my own—and turn recurring lessons into durable habits.
 
-In question L026, diluted earnings per share fell from 37 cents to 35 cents. The first rewrite told the analyst to subtract the earlier value from the later one. That’s exactly what I’d do in a column labelled “Change.” The question, though, asked how much earnings had decreased. Saying “they decreased by minus two cents” sounds like I’m correcting myself halfway through the sentence. The desk wanted 0.02.
+### 2. Balancing AI Reliance with Developing My Own Intelligence, Creativity, and Judgment
+The real risk of ubiquitous AI is not that AI becomes too capable, but that humans stop exercising the cognitive muscles that build judgment. To stay sharp while using AI daily, I follow a **"Think First, Delegate Second, Critique Third"** workflow:
+- **Think First:** Before prompting an AI on a hard problem, I write down my own mental model, key constraints, and at least one concrete approach. If I cannot state the problem clearly myself, I am not ready to delegate it.
+- **Keep Core Skills Unassisted:** I deliberately practice core framing, financial/mathematical intuition, and critical reading without AI shortcuts, using AI to stress-test my reasoning rather than replace it.
+- **Audit the Edges:** True expertise shows up in edge cases—a reversed column order, a 4-year CAGR span, or a sign convention on a "decrease" question. Checking where AI fails trains sharper judgment than passively accepting where it succeeds.
 
-That gives me a simple way to work with AI on financial questions. Before I look at its formula, I want to finish the sentence the number will go into. If two formulas seem reasonable, I can ask the model to find a question where they give different answers. I’d happily let it search all eighty questions. I’d like to do the calculation on paper first. Once I’ve seen a neat solution, it’s hard to tell whether I could have come up with it myself.
+### 3. Ensuring AI Expands Human Potential, Agency, and Freedom
+AI expands human agency only when it **reduces drudgery while widening our space of choices**, rather than nudging us into passive conformity. Practically, this means:
+- Using AI to automate repetitive execution (data cleaning, boilerplate, routine checks) so human time is reinvested in deeper inquiry, original framing, and meaningful human relationships.
+- Preserving **human-in-the-loop override** and inspectable reasoning so users can understand *why* an AI recommended an action and freely reject or modify it.
+- Designing systems that adapt to human standards—just as an analyst learns a desk's conventions—rather than forcing humans to flatten their creativity into generic, one-size-fits-all templates.
 
-I’d also like to spend some of the time I save asking a question the assignment never scored. Why did earnings per share fall? The same table shows that the diluted share count fell too. On its own, that would push earnings per share up. Net income fell by enough to outweigh it. I’d have missed that if I’d stopped at 100/100.
+### 4. How Building AI Agents Transforms Me into a Better Person
+Surprisingly, building self-improving AI agents is a mirror for personal growth. Designing this loop taught me four habits that apply directly to my own life:
+- **Clarity of thought:** An agent can only follow rules as clear as my own thinking; debugging vague prompts forces me to eliminate vagueness in how I communicate with people.
+- **Feedback without ego:** A self-improving loop treats mistakes as high-signal data, not personal failure—and keeps changes only when evidence proves they work. Adopting that mindset makes me calmer, more objective, and faster to learn from criticism.
+- **Intellectual humility:** The homework handout (Section 3.1) reports that some rewrites lowered the check score by 30 percentage points. My own check scores rose from 56% to 91% to 100%. Even so, I’d want to test the next rewrite before calling it an improvement.
+- **Responsibility and empathy:** Building tools that impact real financial or operational decisions reinforces that technical elegance means nothing without integrity, reliability, and care for the people affected by the outcome.
 
-The part of this assignment I’d change is what I saved. The first rewrite scored 91 out of 100 on the check set. There were exactly nine questions about decreases. An early draft of my report said the sign rule explained all nine mistakes. It’s a satisfying explanation, and I still think it’s probably right. But if someone asked me to show them those nine wrong answers, I couldn’t. The history file kept the score and the instructions. It didn’t keep the individual predictions for that round.
+---
 
-Next time I’ll save those rows. I’d also like to get more comfortable saying “I think this is what happened” when that’s as far as my evidence goes. That matters in group work, too. If a teammate gets a different number, I hope I’ll ask what they called their spreadsheet column before I start explaining their mistake. We might agree down to the last cent.
-
-*I used AI to help write the code, check the results and draft this report and reflection.*
+*Note: I used AI to help write the code, check the results and draft the report and reflection.*
 
 [Download the reflection as a PDF](Reflection.pdf)
