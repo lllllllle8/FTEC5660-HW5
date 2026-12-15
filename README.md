@@ -190,8 +190,3 @@ Surprisingly, building self-improving AI agents is a mirror for personal growth.
 - **Intellectual humility:** The homework handout (Section 3.1) reports that some rewrites lowered the check score by 30 percentage points. My own check scores rose from 56% to 91% to 100%. Even so, I’d want to test the next rewrite before calling it an improvement.
 - **Responsibility and empathy:** Building tools that impact real financial or operational decisions reinforces that technical elegance means nothing without integrity, reliability, and care for the people affected by the outcome.
 
----
-
-*Note: I used AI to help write the code, check the results and draft the report and reflection.*
-
-[Download the reflection as a PDF](Reflection.pdf)
